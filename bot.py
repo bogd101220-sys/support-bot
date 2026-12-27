@@ -28,9 +28,8 @@ START_TEXT = (
     "Опиши всё одним сообщением — мы ответим прямо здесь."
 )
 
-# user_id -> {"mode": "support"/"ms", "prompt_id": id сообщения-подсказки}
 waiting = {}
-reply_map = {}  # admin_message_id -> user_id
+reply_map = {}
 
 
 @dp.message(Command("start"))
@@ -72,7 +71,6 @@ async def handle_support_message(message: types.Message):
     user = message.from_user
     uid = user.id
 
-    # Ответ админа игроку (реплаем)
     if uid == ADMIN_ID:
         await handle_admin_reply(message)
         return
@@ -103,7 +101,6 @@ async def handle_support_message(message: types.Message):
         else:
             edited = "✅ Сообщение отправлено:"
 
-        # Редактируем сообщение-подсказку бота
         try:
             await bot.edit_message_text(
                 chat_id=message.chat.id,
