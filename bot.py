@@ -19,7 +19,6 @@ if not BOT_TOKEN:
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
-# --- состояние в файле ---
 def load_state():
     if os.path.exists(STATE_FILE):
         try:
@@ -117,11 +116,13 @@ async def handle_support_message(message: types.Message):
             text=edited,
         )
     except Exception as e:
-        # Если редактирование не удалось — отправляем новое сообщение
         await message.answer(edited)
-        # И сообщаем тебе об ошибке
         try:
-            await bot.send_message(ADMIN_ID, f"⚠️ Не удалось отредактировать: {e}")
+            await bot.send_message(
+                ADMIN_ID,
+                f"⚠️ Ошибка редактирования:\n{type(e).__name__}: {e}\n"
+                f"prompt_id={prompt_id}, chat_id={message.chat.id}",
+            )
         except Exception:
             pass
 
@@ -129,8 +130,6 @@ async def handle_support_message(message: types.Message):
 async def handle_admin_reply(message: types.Message):
     if not message.reply_to_message:
         return
-    # Если ты отвечаешь реплаем на заявку — шлём игроку
-    # ID игрока хранится в конце текста (🆔 ...)
     txt = message.reply_to_message.text or ""
     uid = None
     for line in txt.splitlines():
