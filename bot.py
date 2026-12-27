@@ -17,7 +17,6 @@ if not BOT_TOKEN:
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
-# user_id -> {"mode": ..., "prompt_id": ...}  (в памяти)
 waiting = {}
 
 START_TEXT = (
@@ -85,28 +84,20 @@ async def handle_support_message(message: types.Message):
         return
 
     if mode == "support":
-        edited = "✅ Сообщение отправлено в поддержку, в ближайшее время ответим:"
+        edited = "✅ Сообщение отправлено в поддержку, в ближайшее время ответим"
     else:
-        edited = "✅ Сообщение отправлено:"
+        edited = "✅ Сообщение отправлено"
 
-    # Пытаемся отредактировать подсказку
-    edited_ok = False
+    # Удаляем подсказку
     try:
-        await bot.edit_message_text(
-            chat_id=message.chat.id,
-            message_id=prompt_id,
-            text=edited,
-        )
-        edited_ok = True
+        await bot.delete_message(chat_id=message.chat.id, message_id=prompt_id)
     except Exception:
-        edited_ok = False
+        pass
 
-    # Если редактирование не вышло — удаляем подсказку и шлём новое
-    if not edited_ok:
-        try:
-            await bot.delete_message(chat_id=message.chat.id, message_id=prompt_id)
-        except Exception:
-            pass
+    # Пытаемся отредактировать сообщение игрока
+    try:
+        await message.edit_text(edited)
+    except Exception:
         await message.answer(edited)
 
 
