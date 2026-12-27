@@ -28,8 +28,9 @@ START_TEXT = (
     "Опиши всё одним сообщением — мы ответим прямо здесь."
 )
 
-waiting = {}      # {user_id: "support" | "ms"}
-reply_map = {}    # {admin_message_id: user_id}
+# user_id -> {"mode": "support"/"ms", "prompt_id": id сообщения-подсказки}
+waiting = {}
+reply_map = {}  # admin_message_id -> user_id
 
 
 @dp.message(Command("start"))
@@ -44,20 +45,26 @@ async def cmd_start(message: types.Message):
 
 @dp.message(Command("support"))
 async def cmd_support(message: types.Message):
-    waiting[message.from_user.id] = "support"
-    await message.answer(
+    prompt = await message.answer(
         "🛠 Напиши свою проблему или баг одним сообщением:",
         reply_markup=ReplyKeyboardRemove(),
     )
+    waiting[message.from_user.id] = {
+        "mode": "support",
+        "prompt_id": prompt.message_id,
+    }
 
 
 @dp.message(Command("ms"))
 async def cmd_ms(message: types.Message):
-    waiting[message.from_user.id] = "ms"
-    await message.answer(
+    prompt = await message.answer(
         "💡 Напиши своё сообщение или идею одним сообщением:",
         reply_markup=ReplyKeyboardRemove(),
     )
+    waiting[message.from_user.id] = {
+        "mode": "ms",
+        "prompt_id": prompt.message_id,
+    }
 
 
 @dp.message(F.text & ~F.text.startswith("/"), F.chat.type == "private")
@@ -65,21 +72,22 @@ async def handle_support_message(message: types.Message):
     user = message.from_user
     uid = user.id
 
-    # Ответы админа игрокам
+    # Ответ админа игроку (реплаем)
     if uid == ADMIN_ID:
         await handle_admin_reply(message)
         return
 
-    # Если игрок не выбирал /ms или /support — ничего не пересылаем
     if uid not in waiting:
         return
 
-    mode = waiting.pop(uid)
+    data = waiting.pop(uid)
+    mode = data["mode"]
+    prompt_id = data["prompt_id"]
+
     name = user.first_name or "Игрок"
     username = f"@{user.username}" if user.username else "без username"
 
     label = "Поддержка" if mode == "support" else "Сообщение"
-
     text_to_admin = (
         f"{label} от {name} ({username}):\n"
         f"{message.text}\n\n"
@@ -91,16 +99,17 @@ async def handle_support_message(message: types.Message):
         reply_map[sent.message_id] = uid
 
         if mode == "support":
-            edited = (
-                f"✅ Сообщение отправлено в поддержку, "
-                f"в ближайшее время ответим:\n{message.text}"
-            )
+            edited = "✅ Сообщение отправлено в поддержку, в ближайшее время ответим:"
         else:
-            edited = f"✅ Сообщение отправлено:\n{message.text}"
+            edited = "✅ Сообщение отправлено:"
 
-        # Редактируем сообщение игрока (без спама новыми сообщениями)
+        # Редактируем сообщение-подсказку бота
         try:
-            await message.edit_text(edited)
+            await bot.edit_message_text(
+                chat_id=message.chat.id,
+                message_id=prompt_id,
+                text=edited,
+            )
         except Exception:
             pass
 
