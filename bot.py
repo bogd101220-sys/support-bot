@@ -1,5 +1,7 @@
 import asyncio
 import os
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.filters import Command
@@ -7,6 +9,7 @@ from aiogram.types import KeyboardButton, ReplyKeyboardMarkup, ReplyKeyboardRemo
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
+PORT = int(os.getenv("PORT", "8080"))
 
 if not BOT_TOKEN:
     raise SystemExit("BOT_TOKEN не задан")
@@ -70,10 +73,7 @@ async def handle_support_message(message: types.Message):
     name = user.first_name or "Игрок"
     username = f"@{user.username}" if user.username else f"id {user.id}"
 
-    text_to_admin = (
-        f"Поддержка/сообщение {name} ({username}):\n"
-        f"{message.text}"
-    )
+    text_to_admin = f"Поддержка/сообщение {name} ({username}):\n{message.text}"
 
     try:
         await bot.send_message(ADMIN_ID, text_to_admin)
@@ -88,7 +88,23 @@ async def handle_support_message(message: types.Message):
         )
 
 
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running")
+
+    def log_message(self, *args):
+        pass
+
+
+def run_web():
+    server = HTTPServer(("0.0.0.0", PORT), Handler)
+    server.serve_forever()
+
+
 async def main():
+    threading.Thread(target=run_web, daemon=True).start()
     await dp.start_polling(bot)
 
 
