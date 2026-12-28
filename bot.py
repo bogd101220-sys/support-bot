@@ -14,7 +14,6 @@ BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 PORT = int(os.getenv("PORT", "8080"))
 
-STATE_FILE = "state.json"
 MUTE_FILE = "mutes.json"
 SPAM_FILE = "spam.json"
 
@@ -24,7 +23,7 @@ if not BOT_TOKEN:
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
-waiting = {}  # user_id -> {"mode": ..., "prompt_id": ...}
+waiting = {}
 
 
 def load_json(path):
@@ -45,8 +44,8 @@ def save_json(path, data):
         pass
 
 
-mutes = load_json(MUTE_FILE)   # {uid_str: until_ts}  (-1 = навсегда)
-spam = load_json(SPAM_FILE)    # {uid_str: {"text": ..., "ids": [...], "count": N}}
+mutes = load_json(MUTE_FILE)
+spam = load_json(SPAM_FILE)
 
 START_TEXT = (
     "👋 <b>Привет!</b> Я бот поддержки.\n\n"
@@ -60,10 +59,7 @@ START_TEXT = (
 )
 
 
-# ---------- утилиты ----------
-
 def parse_duration(s: str):
-    """Возвращает (секунды, человекочитаемо) или None."""
     s = s.strip().lower()
     if s in ("n", "na", "навсегда", "forever"):
         return (-1, "навсегда")
@@ -73,11 +69,11 @@ def parse_duration(s: str):
     num = int(m.group(1))
     unit = m.group(2)
     mult = {
-        "m": 60,            # минуты
-        "h": 3600,          # часы
-        "d": 86400,         # дни
-        "w": 604800,        # недели
-        "n": 2592000,       # месяцы (30 дней)
+        "m": 60,
+        "h": 3600,
+        "d": 86400,
+        "w": 604800,
+        "n": 2592000,
     }[unit]
     sec = num * mult
     human = {
@@ -116,8 +112,6 @@ def unmute_user(uid: int):
     return False
 
 
-# ---------- команды ----------
-
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message):
     waiting.pop(message.from_user.id, None)
@@ -142,19 +136,16 @@ async def cmd_ms(message: types.Message):
     waiting[message.from_user.id] = {"mode": "ms", "prompt_id": prompt.message_id}
 
 
-# ---------- антиспам + заявки ----------
-
 @dp.message(F.text & ~F.text.startswith("/"), F.chat.type == "private")
 async def handle_support_message(message: types.Message):
     user = message.from_user
     uid = user.id
 
-    # Админ-ответы/команды
     if uid == ADMIN_ID:
         await handle_admin_reply(message)
         return
 
-    # Мут?
+    # Мут — удаляем всё, что пишет
     if is_muted(uid):
         try:
             await message.delete()
@@ -162,27 +153,28 @@ async def handle_support_message(message: types.Message):
             pass
         return
 
-    # --- антиспам ---
+    # --- АНТИСПАМ ---
     text_norm = (message.text or "").strip().lower()
     rec = spam.get(str(uid))
+
     if rec and rec.get("text") == text_norm:
         rec["count"] += 1
         rec["ids"].append(message.message_id)
+        spam[str(uid)] = rec
+        save_json(SPAM_FILE, spam)
+
         if rec["count"] >= 5:
-            # удаляем 4 предыдущих + текущее
-            for mid in rec["ids"][:-1]:
+            # удаляем все 5
+            for mid in rec["ids"]:
                 try:
                     await bot.delete_message(chat_id=message.chat.id, message_id=mid)
                 except Exception:
                     pass
-            try:
-                await message.delete()
-            except Exception:
-                pass
+
             spam.pop(str(uid), None)
             save_json(SPAM_FILE, spam)
 
-            mute_user(uid, 60)  # авто-мут 1 минута
+            mute_user(uid, 60)
             try:
                 await bot.send_message(
                     uid,
@@ -192,14 +184,11 @@ async def handle_support_message(message: types.Message):
             except Exception:
                 pass
             return
-        else:
-            spam[str(uid)] = rec
-            save_json(SPAM_FILE, spam)
     else:
         spam[str(uid)] = {"text": text_norm, "ids": [message.message_id], "count": 1}
         save_json(SPAM_FILE, spam)
 
-    # --- обычная заявка ---
+    # --- Заявка ---
     data = waiting.pop(uid, None)
     if not data:
         return
@@ -234,8 +223,6 @@ async def handle_support_message(message: types.Message):
         await message.answer(edited)
 
 
-# ---------- админ: ответ, мут, анмут ----------
-
 async def handle_admin_reply(message: types.Message):
     text = (message.text or "").strip()
 
@@ -251,7 +238,7 @@ async def handle_admin_reply(message: types.Message):
             return
         uid = extract_uid(message.reply_to_message.text or "")
         if not uid:
-            await message.answer("Не нашёл ID игрока в сообщении. Ответь реплаем на заявку.")
+            await message.answer("Не нашёл ID игрока. Ответь реплаем на заявку.")
             return
         sec, human = parsed
         mute_user(uid, sec)
@@ -281,7 +268,7 @@ async def handle_admin_reply(message: types.Message):
             await message.answer("Игрок не в муте.")
         return
 
-    # Обычный ответ игроку
+    # Обычный ответ
     if not message.reply_to_message:
         return
     uid = extract_uid(message.reply_to_message.text or "")
