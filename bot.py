@@ -112,6 +112,16 @@ def unmute_user(uid: int):
     return False
 
 
+def extract_uid(text: str):
+    if not text:
+        return None
+    # ищем любое число от 6 цифр (Telegram ID)
+    matches = re.findall(r"\d{6,}", text)
+    if matches:
+        return int(matches[-1])
+    return None
+
+
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message):
     waiting.pop(message.from_user.id, None)
@@ -145,7 +155,6 @@ async def handle_support_message(message: types.Message):
         await handle_admin_reply(message)
         return
 
-    # Мут — удаляем всё, что пишет
     if is_muted(uid):
         try:
             await message.delete()
@@ -164,7 +173,6 @@ async def handle_support_message(message: types.Message):
         save_json(SPAM_FILE, spam)
 
         if rec["count"] >= 5:
-            # удаляем все 5
             for mid in rec["ids"]:
                 try:
                     await bot.delete_message(chat_id=message.chat.id, message_id=mid)
@@ -268,7 +276,7 @@ async def handle_admin_reply(message: types.Message):
             await message.answer("Игрок не в муте.")
         return
 
-    # Обычный ответ
+    # Обычный ответ игроку
     if not message.reply_to_message:
         return
     uid = extract_uid(message.reply_to_message.text or "")
@@ -279,16 +287,6 @@ async def handle_admin_reply(message: types.Message):
         await message.answer("✅ Ответ отправлен игроку.")
     except Exception as e:
         await message.answer(f"⚠️ Не удалось: {e}")
-
-
-def extract_uid(text: str):
-    for line in text.splitlines():
-        if line.strip().startswith("🆔"):
-            try:
-                return int(line.split("🆔")[1].strip())
-            except Exception:
-                return None
-    return None
 
 
 class Handler(BaseHTTPRequestHandler):
