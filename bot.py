@@ -107,6 +107,42 @@ def extract_uid(text: str):
     return int(matches[-1]) if matches else None
 
 
+async def check_spam(message: types.Message) -> bool:
+    uid = message.from_user.id
+    text_norm = (message.text or "").strip().lower()
+    rec = spam.get(str(uid))
+
+    if rec and rec.get("text") == text_norm:
+        rec["count"] += 1
+        rec["ids"].append(message.message_id)
+        spam[str(uid)] = rec
+        save_json(SPAM_FILE, spam)
+
+        if rec["count"] >= 5:
+            for mid in rec["ids"]:
+                try:
+                    await bot.delete_message(chat_id=message.chat.id, message_id=mid)
+                except Exception:
+                    pass
+            spam.pop(str(uid), None)
+            save_json(SPAM_FILE, spam)
+            mute_user(uid, 60)
+            try:
+                await bot.send_message(
+                    uid,
+                    "🚫 Вы были замучены до истечения мута — 1 минут\n"
+                    "Причина: спам одинаковыми сообщениями.",
+                )
+            except Exception:
+                pass
+            return True
+    else:
+        spam[str(uid)] = {"text": text_norm, "ids": [message.message_id], "count": 1}
+        save_json(SPAM_FILE, spam)
+
+    return False
+
+
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message):
     waiting.pop(message.from_user.id, None)
@@ -121,6 +157,10 @@ async def cmd_support(message: types.Message):
         except Exception:
             pass
         return
+
+    if message.from_user.id != ADMIN_ID and await check_spam(message):
+        return
+
     prompt = await message.answer(
         "🛠 Напиши свою проблему или баг одним сообщением:",
         reply_markup=ReplyKeyboardRemove(),
@@ -136,6 +176,10 @@ async def cmd_ms(message: types.Message):
         except Exception:
             pass
         return
+
+    if message.from_user.id != ADMIN_ID and await check_spam(message):
+        return
+
     prompt = await message.answer(
         "💡 Напиши своё сообщение или идею одним сообщением:",
         reply_markup=ReplyKeyboardRemove(),
@@ -212,36 +256,8 @@ async def handle_support_message(message: types.Message):
             pass
         return
 
-    text_norm = (message.text or "").strip().lower()
-    rec = spam.get(str(uid))
-
-    if rec and rec.get("text") == text_norm:
-        rec["count"] += 1
-        rec["ids"].append(message.message_id)
-        spam[str(uid)] = rec
-        save_json(SPAM_FILE, spam)
-
-        if rec["count"] >= 5:
-            for mid in rec["ids"]:
-                try:
-                    await bot.delete_message(chat_id=message.chat.id, message_id=mid)
-                except Exception:
-                    pass
-            spam.pop(str(uid), None)
-            save_json(SPAM_FILE, spam)
-            mute_user(uid, 60)
-            try:
-                await bot.send_message(
-                    uid,
-                    "🚫 Вы были замучены до истечения мута — 1 минут\n"
-                    "Причина: спам одинаковыми сообщениями.",
-                )
-            except Exception:
-                pass
-            return
-    else:
-        spam[str(uid)] = {"text": text_norm, "ids": [message.message_id], "count": 1}
-        save_json(SPAM_FILE, spam)
+    if await check_spam(message):
+        return
 
     data = waiting.pop(uid, None)
     if not data:
