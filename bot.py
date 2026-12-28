@@ -116,6 +116,10 @@ async def cmd_start(message: types.Message):
 @dp.message(Command("support"))
 async def cmd_support(message: types.Message):
     if message.from_user.id != ADMIN_ID and is_muted(message.from_user.id):
+        try:
+            await message.delete()
+        except Exception:
+            pass
         return
     prompt = await message.answer(
         "🛠 Напиши свою проблему или баг одним сообщением:",
@@ -127,6 +131,10 @@ async def cmd_support(message: types.Message):
 @dp.message(Command("ms"))
 async def cmd_ms(message: types.Message):
     if message.from_user.id != ADMIN_ID and is_muted(message.from_user.id):
+        try:
+            await message.delete()
+        except Exception:
+            pass
         return
     prompt = await message.answer(
         "💡 Напиши своё сообщение или идею одним сообщением:",
