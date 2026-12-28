@@ -68,21 +68,9 @@ def parse_duration(s: str):
         return None
     num = int(m.group(1))
     unit = m.group(2)
-    mult = {
-        "m": 60,
-        "h": 3600,
-        "d": 86400,
-        "w": 604800,
-        "n": 2592000,
-    }[unit]
+    mult = {"m": 60, "h": 3600, "d": 86400, "w": 604800, "n": 2592000}[unit]
     sec = num * mult
-    human = {
-        "m": f"{num} минут",
-        "h": f"{num} часов",
-        "d": f"{num} дней",
-        "w": f"{num} недель",
-        "n": f"{num} месяцев",
-    }[unit]
+    human = {"m": f"{num} минут", "h": f"{num} часов", "d": f"{num} дней", "w": f"{num} недель", "n": f"{num} месяцев"}[unit]
     return (sec, human)
 
 
@@ -115,11 +103,8 @@ def unmute_user(uid: int):
 def extract_uid(text: str):
     if not text:
         return None
-    # ищем любое число от 6 цифр (Telegram ID)
     matches = re.findall(r"\d{6,}", text)
-    if matches:
-        return int(matches[-1])
-    return None
+    return int(matches[-1]) if matches else None
 
 
 @dp.message(Command("start"))
@@ -146,13 +131,69 @@ async def cmd_ms(message: types.Message):
     waiting[message.from_user.id] = {"mode": "ms", "prompt_id": prompt.message_id}
 
 
+# --- /mute и /unmute — отдельные хендлеры ---
+@dp.message(Command("mute"))
+async def cmd_mute(message: types.Message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if not message.reply_to_message or len(parts) < 2:
+        await message.answer("Ответь реплаем на заявку и напиши /mute 30m (1h, 1d, 1w, 1m, n)")
+        return
+    parsed = parse_duration(parts[1])
+    if not parsed:
+        await message.answer("Не понял срок. Примеры: 30m, 1h, 1d, 1w, 1m, n")
+        return
+    uid = extract_uid(message.reply_to_message.text or "")
+    if not uid:
+        await message.answer("Не нашёл ID игрока. Ответь реплаем на заявку.")
+        return
+    sec, human = parsed
+    mute_user(uid, sec)
+    try:
+        await bot.send_message(uid, f"🚫 Вы были замучены до истечения мута — {human}")
+    except Exception:
+        pass
+    await message.answer(f"✅ Игрок замучен ({human}).")
+
+
+@dp.message(Command("unmute"))
+async def cmd_unmute(message: types.Message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    if not message.reply_to_message:
+        await message.answer("Ответь реплаем на заявку и напиши /unmute")
+        return
+    uid = extract_uid(message.reply_to_message.text or "")
+    if not uid:
+        await message.answer("Не нашёл ID игрока.")
+        return
+    if unmute_user(uid):
+        try:
+            await bot.send_message(uid, "✅ Вы были размучены.")
+        except Exception:
+            pass
+        await message.answer("✅ Мут снят.")
+    else:
+        await message.answer("Игрок не в муте.")
+
+
+# --- Сообщения игроков ---
 @dp.message(F.text & ~F.text.startswith("/"), F.chat.type == "private")
 async def handle_support_message(message: types.Message):
     user = message.from_user
     uid = user.id
 
     if uid == ADMIN_ID:
-        await handle_admin_reply(message)
+        # ответ админа игроку реплаем
+        if message.reply_to_message:
+            uid_target = extract_uid(message.reply_to_message.text or "")
+            if uid_target:
+                try:
+                    await bot.send_message(uid_target, f"📩 Ответ поддержки:\n{message.text}")
+                    await message.answer("✅ Ответ отправлен игроку.")
+                except Exception as e:
+                    await message.answer(f"⚠️ Не удалось: {e}")
         return
 
     if is_muted(uid):
@@ -178,10 +219,8 @@ async def handle_support_message(message: types.Message):
                     await bot.delete_message(chat_id=message.chat.id, message_id=mid)
                 except Exception:
                     pass
-
             spam.pop(str(uid), None)
             save_json(SPAM_FILE, spam)
-
             mute_user(uid, 60)
             try:
                 await bot.send_message(
@@ -203,7 +242,6 @@ async def handle_support_message(message: types.Message):
 
     mode = data["mode"]
     prompt_id = data["prompt_id"]
-
     name = user.first_name or "Игрок"
     username = f"@{user.username}" if user.username else "без username"
     label = "Поддержка" if mode == "support" else "Сообщение"
@@ -215,10 +253,7 @@ async def handle_support_message(message: types.Message):
     except Exception:
         return
 
-    if mode == "support":
-        edited = "✅ Сообщение отправлено в поддержку, в ближайшее время ответим"
-    else:
-        edited = "✅ Сообщение отправлено"
+    edited = "✅ Сообщение отправлено в поддержку, в ближайшее время ответим" if mode == "support" else "✅ Сообщение отправлено"
 
     try:
         await bot.delete_message(chat_id=message.chat.id, message_id=prompt_id)
@@ -229,64 +264,6 @@ async def handle_support_message(message: types.Message):
         await message.edit_text(edited)
     except Exception:
         await message.answer(edited)
-
-
-async def handle_admin_reply(message: types.Message):
-    text = (message.text or "").strip()
-
-    # /mute 30m
-    if text.startswith("/mute"):
-        parts = text.split(maxsplit=1)
-        if not message.reply_to_message or len(parts) < 2:
-            await message.answer("Используй: ответь реплаем на заявку и напиши /mute 30m (1h, 1d, 1w, 1m, n)")
-            return
-        parsed = parse_duration(parts[1])
-        if not parsed:
-            await message.answer("Не понял срок. Примеры: 30m, 1h, 1d, 1w, 1m, n")
-            return
-        uid = extract_uid(message.reply_to_message.text or "")
-        if not uid:
-            await message.answer("Не нашёл ID игрока. Ответь реплаем на заявку.")
-            return
-        sec, human = parsed
-        mute_user(uid, sec)
-        try:
-            await bot.send_message(uid, f"🚫 Вы были замучены до истечения мута — {human}")
-        except Exception:
-            pass
-        await message.answer(f"✅ Игрок замучен ({human}).")
-        return
-
-    # /unmute
-    if text.startswith("/unmute"):
-        if not message.reply_to_message:
-            await message.answer("Ответь реплаем на заявку и напиши /unmute")
-            return
-        uid = extract_uid(message.reply_to_message.text or "")
-        if not uid:
-            await message.answer("Не нашёл ID игрока.")
-            return
-        if unmute_user(uid):
-            try:
-                await bot.send_message(uid, "✅ Вы были размучены.")
-            except Exception:
-                pass
-            await message.answer("✅ Мут снят.")
-        else:
-            await message.answer("Игрок не в муте.")
-        return
-
-    # Обычный ответ игроку
-    if not message.reply_to_message:
-        return
-    uid = extract_uid(message.reply_to_message.text or "")
-    if not uid:
-        return
-    try:
-        await bot.send_message(uid, f"📩 Ответ поддержки:\n{message.text}")
-        await message.answer("✅ Ответ отправлен игроку.")
-    except Exception as e:
-        await message.answer(f"⚠️ Не удалось: {e}")
 
 
 class Handler(BaseHTTPRequestHandler):
