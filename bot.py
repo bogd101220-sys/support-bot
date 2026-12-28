@@ -115,6 +115,8 @@ async def cmd_start(message: types.Message):
 
 @dp.message(Command("support"))
 async def cmd_support(message: types.Message):
+    if message.from_user.id != ADMIN_ID and is_muted(message.from_user.id):
+        return
     prompt = await message.answer(
         "🛠 Напиши свою проблему или баг одним сообщением:",
         reply_markup=ReplyKeyboardRemove(),
@@ -124,6 +126,8 @@ async def cmd_support(message: types.Message):
 
 @dp.message(Command("ms"))
 async def cmd_ms(message: types.Message):
+    if message.from_user.id != ADMIN_ID and is_muted(message.from_user.id):
+        return
     prompt = await message.answer(
         "💡 Напиши своё сообщение или идею одним сообщением:",
         reply_markup=ReplyKeyboardRemove(),
@@ -131,7 +135,6 @@ async def cmd_ms(message: types.Message):
     waiting[message.from_user.id] = {"mode": "ms", "prompt_id": prompt.message_id}
 
 
-# --- /mute и /unmute — отдельные хендлеры ---
 @dp.message(Command("mute"))
 async def cmd_mute(message: types.Message):
     if message.from_user.id != ADMIN_ID:
@@ -178,14 +181,12 @@ async def cmd_unmute(message: types.Message):
         await message.answer("Игрок не в муте.")
 
 
-# --- Сообщения игроков ---
 @dp.message(F.text & ~F.text.startswith("/"), F.chat.type == "private")
 async def handle_support_message(message: types.Message):
     user = message.from_user
     uid = user.id
 
     if uid == ADMIN_ID:
-        # ответ админа игроку реплаем
         if message.reply_to_message:
             uid_target = extract_uid(message.reply_to_message.text or "")
             if uid_target:
@@ -203,7 +204,6 @@ async def handle_support_message(message: types.Message):
             pass
         return
 
-    # --- АНТИСПАМ ---
     text_norm = (message.text or "").strip().lower()
     rec = spam.get(str(uid))
 
@@ -235,7 +235,6 @@ async def handle_support_message(message: types.Message):
         spam[str(uid)] = {"text": text_norm, "ids": [message.message_id], "count": 1}
         save_json(SPAM_FILE, spam)
 
-    # --- Заявка ---
     data = waiting.pop(uid, None)
     if not data:
         return
